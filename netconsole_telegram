@@ -278,13 +278,55 @@ def send_meshcom_message(dst: str, msg: str):
 
 def extract_json_from_console_line(line: str):
     """
-    Estrae l'oggetto JSON da righe del tipo:
+    Estrae l'oggetto JSON dalla NetConsole MeshCom.
 
-      [EXT] Out: {...} Len: 277
+    Firmware precedenti alla 4.42a:
+        [EXT] Out: {...} Len: 277
 
-    Il parser tiene conto di virgolette, escape e parentesi graffe
-    eventualmente presenti nel testo del messaggio.
+    Firmware dalla 4.42a in poi:
+        ~1 ... I ext.tx kind=out len=208 text="..."
+
+    Riconoscimento automatico del formato ricevuto.
     """
+
+    # ========================================================
+    # NUOVO FORMATO - Firmware >= 4.42a
+    # ========================================================
+
+    event = re.search(r'(?:^|\s)ext\.tx(?=\s|$)', line)
+
+    if event and "{" not in line[:event.start()]:
+
+        # Ignora le righe diagnostiche prive di messaggio.
+        header, marker, value = line[event.end():].partition(" text=")
+
+        if not marker or "kind=out" not in header.split():
+            return None
+
+        try:
+            # Prima decodifica: rimuove gli escape JSON.
+            inner, _ = json.JSONDecoder().raw_decode(value.lstrip())
+
+            if not isinstance(inner, str):
+                return None
+
+            # Seconda decodifica: estrae il payload MeshCom.
+            payload = json.loads(inner)
+
+            if isinstance(payload, dict):
+                return payload
+
+            return None
+
+        except json.JSONDecodeError as e:
+            print(f"ATTENZIONE: JSON ext.tx non valido: {e}")
+            return None
+
+    # ========================================================
+    # VECCHIO FORMATO - Firmware < 4.42a
+    # Parser originale mantenuto invariato
+    # ========================================================
+
     start = line.find("{")
     if start < 0:
         return None
